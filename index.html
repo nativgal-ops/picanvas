@@ -180,6 +180,24 @@
     .status.sent { color: #4caf50; }
     .status.error { color: var(--accent); }
 
+    /* Text input overlay */
+    #textInput {
+      position: absolute;
+      background: transparent;
+      border: 2px dashed var(--accent2);
+      outline: none;
+      font-family: 'Caveat', cursive;
+      font-size: 1.5rem;
+      color: inherit;
+      padding: 2px 6px;
+      min-width: 80px;
+      display: none;
+      z-index: 10;
+      resize: none;
+      overflow: hidden;
+      white-space: pre;
+    }
+
     /* Sent flash overlay */
     .flash {
       position: absolute;
@@ -208,6 +226,7 @@
 
 <div class="canvas-wrapper" id="canvasWrapper">
   <canvas id="canvas" width="480" height="320"></canvas>
+  <input id="textInput" type="text" placeholder="type here..." />
   <div class="flash" id="flash">sent! 💌</div>
 </div>
 
@@ -229,6 +248,7 @@
   <div class="divider"></div>
 
   <button class="tool-btn active" id="btnDraw">✏️ draw</button>
+  <button class="tool-btn" id="btnText">T text</button>
   <button class="tool-btn" id="btnErase">◻ erase</button>
   <button class="tool-btn" id="btnClear">clear</button>
 
@@ -326,17 +346,70 @@
     size = parseInt(e.target.value);
   });
 
+  // Text tool
+  const textInput = document.getElementById('textInput');
+  let textX = 0, textY = 0;
+
+  function commitText() {
+    if (textInput.value.trim()) {
+      ctx.font = `${size * 4 + 12}px Caveat, cursive`;
+      ctx.fillStyle = color;
+      ctx.fillText(textInput.value, textX, textY);
+    }
+    textInput.style.display = 'none';
+    textInput.value = '';
+  }
+
+  canvas.addEventListener('click', e => {
+    if (tool !== 'text') return;
+    commitText();
+    const [x, y] = getPos(e);
+    textX = x;
+    textY = y;
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = rect.width / canvas.width;
+    const scaleY = rect.height / canvas.height;
+    textInput.style.display = 'block';
+    textInput.style.left = (x * scaleX) + 'px';
+    textInput.style.top = (y * scaleY - 30) + 'px';
+    textInput.style.color = color;
+    textInput.style.fontSize = (size * 4 + 12) * scaleY + 'px';
+    textInput.focus();
+  });
+
+  textInput.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { commitText(); e.preventDefault(); }
+    if (e.key === 'Escape') { textInput.style.display = 'none'; textInput.value = ''; }
+  });
+
+  textInput.addEventListener('blur', commitText);
+
   // Tool buttons
   document.getElementById('btnDraw').addEventListener('click', () => {
+    commitText();
     tool = 'draw';
     document.getElementById('btnDraw').classList.add('active');
+    document.getElementById('btnText').classList.remove('active');
     document.getElementById('btnErase').classList.remove('active');
+    canvas.style.cursor = 'crosshair';
+  });
+
+  document.getElementById('btnText').addEventListener('click', () => {
+    commitText();
+    tool = 'text';
+    document.getElementById('btnText').classList.add('active');
+    document.getElementById('btnDraw').classList.remove('active');
+    document.getElementById('btnErase').classList.remove('active');
+    canvas.style.cursor = 'text';
   });
 
   document.getElementById('btnErase').addEventListener('click', () => {
+    commitText();
     tool = 'erase';
     document.getElementById('btnErase').classList.add('active');
     document.getElementById('btnDraw').classList.remove('active');
+    document.getElementById('btnText').classList.remove('active');
+    canvas.style.cursor = 'crosshair';
   });
 
   document.getElementById('btnClear').addEventListener('click', () => {
@@ -351,7 +424,15 @@
     status.className = 'status sending';
 
     try {
-      const imageData = canvas.toDataURL('image/png');
+      commitText();
+      const offscreen = document.createElement('canvas');
+      offscreen.width = canvas.width;
+      offscreen.height = canvas.height;
+      const octx = offscreen.getContext('2d');
+      octx.translate(canvas.width, canvas.height);
+      octx.rotate(Math.PI);
+      octx.drawImage(canvas, 0, 0);
+      const imageData = offscreen.toDataURL('image/png');
       const { error } = await db.from('drawings').insert({ image_data: imageData });
       if (error) throw error;
 
